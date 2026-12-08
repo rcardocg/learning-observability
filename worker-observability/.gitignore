@@ -1,0 +1,14 @@
+# Credentials — never commit
+.env
+
+# Terraform state and plugin cache
+terraform.tfstate
+terraform.tfstate.backup
+.terraform/
+terraform.tfvars
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/

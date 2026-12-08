@@ -1,0 +1,34 @@
+# Default: only Redis starts (`make up`).
+# Add Datadog Agent with: `make up-dd`  (uses --profile datadog)
+#
+# Note on Podman: if `docker compose up` fails with permission denied,
+# start the Podman socket and set DOCKER_HOST:
+#   podman system service --time=0 &
+#   export DOCKER_HOST=unix:///run/user/$(id -u)/podman/podman.sock
+# Then `make up` will work via docker compose.
+
+services:
+  redis:
+    image: docker.io/redis:7.2.4    # pinned: Redis 7.2 LTS (use full registry to avoid Podman short-name policy)
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  datadog-agent:
+    image: docker.io/datadog/agent:7.57.1   # pinned: Datadog Agent 7.57.1
+    profiles:
+      - datadog                              # only starts when --profile datadog is passed
+    environment:
+      - DD_API_KEY=${DD_API_KEY}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
+      - DD_APM_ENABLED=true
+      - DD_APM_NON_LOCAL_TRAFFIC=true
+      - DD_LOGS_ENABLED=true
+    ports:
+      - "8125:8125/udp"
+      - "8126:8126"

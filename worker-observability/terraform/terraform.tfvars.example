@@ -1,0 +1,8 @@
+# Copy this file to terraform.tfvars (which is .gitignored) and fill in real values.
+# Alternatively, set the TF_VAR_* environment variables:
+#   export TF_VAR_dd_api_key=your_key
+#   export TF_VAR_dd_app_key=your_key
+
+dd_api_key = "your_datadog_api_key_here"
+dd_app_key = "your_datadog_app_key_here"
+dd_site    = "datadoghq.com"
