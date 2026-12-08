@@ -3,45 +3,105 @@
 A self-contained local project for learning observability end to end.
 No HTTP server. No Kubernetes. No cloud deployment.
 
-One producer publishes synthetic jobs to a **Redis Stream** every 200 ms.
-One worker reads them with a **consumer group**, processes each in ~50 ms
-(5% fail at random), retries failures up to 3 times via the **Pending Entries
-List**, and dead-letters anything that exhausts retries. Every event is emitted
-as a **structured JSON log line**. When the Datadog Agent is running, counts,
-gauges, and distributions flow to **DogStatsD** and spans flow to **APM**.
-Three **Terraform-managed monitors** watch queue lag, dead-letter depth, and
-end-to-end latency p95.
+---
+
+## Lesson index
+
+| # | Lesson | Redis | DD account |
+|---|--------|:-----:|:----------:|
+| 00 | [The Test Suite](docs/lessons/00-tests.md) | — | — |
+| 01 | [What and Why](docs/lessons/01-what-and-why.md) | — | — |
+| 02 | [Queue and Producer](docs/lessons/02-queue-and-producer.md) | ✓ | — |
+| 03 | [Worker and Retries](docs/lessons/03-worker-and-retries.md) | ✓ | — |
+| 04 | [Structured Logs](docs/lessons/04-logs.md) | ✓ | — |
+| 05 | [Metrics](docs/lessons/05-metrics.md) | ✓ | optional |
+| 06 | [Distributed Traces](docs/lessons/06-traces.md) | ✓ | optional |
+| 07 | [Monitors and Dashboard](docs/lessons/07-monitors-and-dashboard.md) | — | — |
+| 08 | [Terraform](docs/lessons/08-terraform.md) | — | ✓ |
+| 09 | [Failure Test](docs/lessons/09-failure-test.md) | ✓ | ✓ |
+| 10 | [Teardown and Trade-offs](docs/lessons/10-teardown-and-tradeoffs.md) | ✓ | ✓ |
 
 ---
 
-## Versions
+## Glosario
 
-| Component | Image / Library | Version |
-|---|---|---|
-| Redis | `docker.io/redis` | 7.2.4 |
-| Datadog Agent | `docker.io/datadog/agent` | 7.57.1 |
-| Python | — | 3.11+ (tested on 3.14) |
-| redis-py | `redis` | 5.0.4 |
-| Datadog DogStatsD | `datadog` | 0.49.1 |
-| Datadog APM | `ddtrace` | 4.17.2 |
-| pytest | `pytest` | 8.3.5 |
-| Terraform | hashicorp/terraform | ≥ 1.7 |
-| Datadog TF provider | DataDog/datadog | ~> 3.37 |
+**ACK / acknowledge**
+Señal que envía el worker a Redis (`XACK`) para confirmar que un mensaje fue procesado. Hasta que llega el ACK, el mensaje permanece en el PEL.
+
+**APM (Application Performance Monitoring)**
+Suite de Datadog que recolecta y visualiza trazas distribuidas. Requiere el agente de Datadog y la librería `ddtrace`.
+
+**Consumer group**
+Cursor con nombre adjunto a un Redis Stream. Varios consumers en el mismo grupo se reparten los mensajes: cada mensaje se entrega a exactamente uno. Permite escalar workers horizontalmente sin duplicar trabajo.
+
+**Dead-letter queue (DLQ)**
+Stream separado (`jobs:dlq`) donde van a parar los mensajes que agotaron todos sus reintentos. Sirve para inspección manual, alertas y replay.
+
+**Distribution**
+Tipo de métrica de Datadog que almacena la distribución estadística completa de los valores (p50, p75, p95, p99, max). Más costoso que un gauge, pero necesario para percentiles precisos.
+
+**DogStatsD**
+Protocolo UDP que usa el agente de Datadog para recibir métricas de las aplicaciones. El worker envía counts, gauges y distributions a `localhost:8125`.
+
+**E2e latency (end-to-end latency)**
+Tiempo total desde que el producer publica un job hasta que el worker lo procesa. Se calcula como `now − published_at` en milisegundos.
+
+**Gauge**
+Métrica que representa un valor en un instante concreto (por ejemplo, `queue.lag = 12`). Puede subir o bajar. Contrasta con un counter, que solo sube.
+
+**Infrastructure as code (IaC)**
+Práctica de definir recursos de infraestructura (monitores, dashboards, servidores) en archivos de texto versionables en lugar de crearlos manualmente en la UI.
+
+**Monitor**
+Regla automatizada en Datadog que evalúa una métrica contra un umbral en una ventana de tiempo y dispara una alerta cuando la condición se cumple.
+
+**Observability**
+Propiedad de un sistema que permite entender su estado interno a partir de sus salidas externas — logs, métricas y trazas — sin necesidad de modificarlo o redesployarlo.
+
+**PEL (Pending Entries List)**
+Registro por consumer que mantiene Redis con los mensajes leídos pero no confirmados. Garantiza at-least-once delivery: si el worker muere, el mensaje no se pierde.
+
+**Producer**
+Proceso que genera jobs sintéticos y los publica en el Redis Stream cada 200 ms con `XADD`.
+
+**Redis Stream**
+Log append-only de Redis. Cada entrada es un dict de pares `string:string` identificado por un ID con precisión de milisegundo (`1718000000000-0`). Los entries no se eliminan al leerlos.
+
+**Span**
+Unidad de trabajo con nombre y duración dentro de una traza distribuida. Cada span tiene un `trace_id` (compartido con toda la traza) y un `span_id` propio.
+
+**Structured log**
+Línea de log escrita como JSON en lugar de texto libre. Cada campo tiene nombre, tipo y significado consistente, lo que permite filtrar y agregar en herramientas como Datadog Log Management.
+
+**Terraform**
+Herramienta de IaC que compara el estado deseado (archivos `.tf`) con el estado real y aplica solo los cambios necesarios. Gestiona los monitores y dashboard de Datadog en este proyecto.
+
+**Trace propagation**
+Mecanismo para pasar el contexto de una traza (trace ID, span ID) entre servicios. En este proyecto los campos `_dd_trace_id` y `_dd_parent_id` viajan dentro del payload del Redis Stream.
+
+**Worker**
+Proceso que lee jobs del stream con `XREADGROUP`, los procesa, reintenta los fallidos hasta 3 veces y manda al DLQ los que agotan los reintentos.
+
+**XADD**
+Comando de Redis que añade una entrada a un stream. Devuelve el ID asignado (`<ms>-<seq>`).
+
+**XREADGROUP**
+Comando de Redis que entrega mensajes de un stream a un consumer de un grupo. Los mensajes entregados pasan al PEL del consumer hasta recibir `XACK`.
 
 ---
 
-## Prerequisites
+## Prerrequisitos
 
-| Tool | Required for |
+| Herramienta | Necesaria para |
 |---|---|
-| Python 3.11+ | everything |
-| Docker **or** Podman | lessons 02–10 (Redis container) |
-| Terraform ≥ 1.7 | lessons 08–10 |
-| Datadog account (API key + APP key) | lessons 05–10 with agent |
+| Python 3.11+ | todo |
+| Docker o Podman | lecciones 02–10 (contenedor Redis) |
+| Terraform ≥ 1.7 | lecciones 08–10 |
+| Cuenta Datadog (API key + APP key) | lecciones 05–10 con agente |
 
 ---
 
-## Install
+## Instalación
 
 ```bash
 cd worker-observability/
@@ -50,227 +110,57 @@ pip install redis==5.0.4 datadog==0.49.1 pytest==8.3.5
 pip install --no-build-isolation ddtrace==4.17.2
 ```
 
-> **Why `--no-build-isolation`?** ddtrace's build script uses `pkg_resources`,
-> which was removed from the Python standard library in 3.12. The flag tells pip
-> to build the wheel in the current environment (where `setuptools` is present)
-> rather than a clean isolated one. This is safe and only affects the build step.
+> **¿Por qué `--no-build-isolation`?** El script de build de `ddtrace` usa `pkg_resources`, eliminado de la stdlib en Python 3.12. Este flag le indica a pip que compile el wheel en el entorno actual (donde `setuptools` está disponible) en lugar de uno aislado limpio.
 
 ---
 
-## Container runtime
+## Runtime de contenedores
 
-The project uses `docker compose`. If your machine has **Podman** instead of
-Docker, start the Podman socket once per session and point Compose at it:
+El proyecto usa `docker compose`. Si tu máquina tiene **Podman** en vez de Docker:
 
 ```bash
 podman system service --time=0 &
 export DOCKER_HOST=unix:///run/user/$(id -u)/podman/podman.sock
 ```
 
-Add the `export` line to `~/.bashrc` or `~/.zshrc` to avoid repeating it.
-After that, all `make` targets work without change.
+Agrega el `export` a `~/.bashrc` o `~/.zshrc` para no repetirlo. Todos los targets de `make` funcionan igual después.
 
-If you are using **system Docker** but are not in the `docker` group:
+Si usas **Docker del sistema** pero no estás en el grupo `docker`:
 ```bash
-sudo usermod -aG docker $USER   # then log out and back in
+sudo usermod -aG docker $USER   # luego cierra sesión y vuelve a entrar
 ```
 
 ---
 
-## First run (lessons 02–06, no Datadog account needed)
+## Makefile
 
-```bash
-# 1. Copy and review credentials file (defaults work for local Redis):
-cp .env.example .env
-
-# 2. Start Redis:
-make up
-
-# 3. Terminal A — publish jobs:
-make producer
-# → one JSON line per job every 200 ms, e.g.:
-# {"event":"job_published","job_id":"a3f9...","job_type":"stock_entry","msg_id":"1718...-0",...}
-
-# 4. Terminal B — consume jobs:
-make worker
-# → one JSON line per event, e.g.:
-# {"event":"job_processed","job_id":"a3f9...","status":"success","duration_ms":51.2,...}
-# {"event":"job_failed","job_id":"d4e5...","status":"failed","attempt":1,"will_retry":true,...}
-# {"event":"job_dead_lettered","job_id":"f6a7...","deliveries":4,...}
-# {"event":"metric","metric_type":"gauge","metric_name":"queue.lag","metric_value":0,...}
-
-# 5. Inspect queue depths:
-make queue-status
-
-# 6. Unit tests (no Redis needed — run any time):
-python -m pytest tests/test_jobs.py -v     # 15 tests, ~20 s
-
-# 7. Integration tests (Redis must be up):
-python -m pytest tests/test_queue.py -v    # 11 tests, ~2 s
-```
-
----
-
-## Run with the Datadog Agent (lessons 05–10)
-
-Requires `DD_API_KEY` and `DD_APP_KEY` in `.env`.
-
-```bash
-# Load credentials into the shell:
-set -a && source .env && set +a
-
-# Start Redis + Datadog Agent:
-make up-dd
-
-# Run with DogStatsD + APM enabled:
-USE_DATADOG=true make producer
-USE_DATADOG=true make worker
-```
-
-With `USE_DATADOG=true`, metrics are sent to DogStatsD **and** logged as JSON
-(so you see them in both places). Without it, metrics appear only in the JSON
-log stream — no agent required.
-
----
-
-## Terraform (lessons 08–10)
-
-Creates 3 monitors and 1 dashboard in your Datadog account.
-
-```bash
-# Credentials must be in the shell (see above):
-set -a && source .env && set +a
-
-make tf-init     # download the Datadog provider (~10 s, once)
-make tf-plan     # preview what will be created (safe, no changes)
-make tf-apply    # create monitors + dashboard
-
-# Outputs include the dashboard URL:
-# dashboard_url = "https://app.datadoghq.com/dashboard/abc-123-xyz"
-```
-
-Copy `terraform/terraform.tfvars.example` to `terraform/terraform.tfvars`
-(gitignored) if you prefer that over environment variables.
-
----
-
-## Failure test (lesson 09)
-
-```bash
-# With producer and worker running in background:
-USE_DATADOG=true python -m src.producer &
-USE_DATADOG=true python -m src.worker &
-WORKER_PID=$!
-
-# Run the test — stops the worker, waits 2 min, restarts it, records timestamps:
-bash scripts/failure_test.sh $WORKER_PID
-```
-
-Expected behaviour:
-- Queue lag crosses 50 within ~10 s of worker stopping
-- "Queue lag high" monitor fires ~5 min after that
-- Lag drains in ~30 s once the worker restarts
-- Monitor recovers ~5 min after recovery
-
----
-
-## Makefile targets
-
-| Target | What it does |
+| Target | Qué hace |
 |---|---|
-| `make up` | Start Redis only |
-| `make up-dd` | Start Redis + Datadog Agent (`--profile datadog`) |
-| `make down` | Stop all containers |
-| `make producer` | Run the producer (Ctrl-C to stop) |
-| `make worker` | Run the worker (Ctrl-C to stop) |
-| `make test` | Run unit tests; also runs integration tests if Redis is up |
-| `make queue-status` | Show stream lengths and consumer group info from Redis |
-| `make failure-test` | Run `scripts/failure_test.sh` |
-| `make tf-init` | Download Terraform providers |
-| `make tf-plan` | Preview Datadog resource changes (dry run) |
-| `make tf-apply` | Create monitors and dashboard in Datadog |
-| `make tf-destroy` | Delete monitors and dashboard from Datadog |
+| `make up` | Levanta Redis |
+| `make up-dd` | Levanta Redis + Datadog Agent (`--profile datadog`) |
+| `make down` | Para todos los contenedores |
+| `make producer` | Ejecuta el producer (Ctrl-C para parar) |
+| `make worker` | Ejecuta el worker (Ctrl-C para parar) |
+| `make test` | Corre unit tests; también integration tests si Redis está levantado |
+| `make queue-status` | Muestra longitudes de stream e info del consumer group |
+| `make failure-test` | Ejecuta `scripts/failure_test.sh` |
+| `make tf-init` | Descarga providers de Terraform |
+| `make tf-plan` | Preview de cambios en Datadog (dry run) |
+| `make tf-apply` | Crea monitores y dashboard en Datadog |
+| `make tf-destroy` | Elimina monitores y dashboard de Datadog |
 
 ---
 
-## Lesson index
+## Versiones
 
-Each lesson file is in `docs/lessons/`. Read the **Concept** and **Why it
-matters** sections before writing any code. Run the **Check** before moving on.
-
-| # | File | Topic | Redis | DD account |
-|---|---|---|---|---|
-| 01 | `01-what-and-why.md` | Plan, file tree, design decisions | — | — |
-| 02 | `02-queue-and-producer.md` | Redis Streams, XADD, consumer groups | ✓ | — |
-| 03 | `03-worker-and-retries.md` | XREADGROUP, PEL, delivery_count, dead-letter | ✓ | — |
-| 04 | `04-logs.md` | Structured JSON logs, `telemetry.py` | ✓ | — |
-| 05 | `05-metrics.md` | count/gauge/distribution, low-cardinality tags | ✓ | optional |
-| 06 | `06-traces.md` | ddtrace spans, HTTPPropagator, context in stream | ✓ | optional |
-| 07 | `07-monitors-and-dashboard.md` | Monitor design and thresholds (no code) | — | — |
-| 08 | `08-terraform.md` | Provider, resources, state, plan before apply | — | ✓ |
-| 09 | `09-failure-test.md` | Stop worker, observe monitors fire and recover | ✓ | ✓ |
-| 10 | `10-teardown-and-tradeoffs.md` | Teardown, five trade-offs recorded | ✓ | ✓ |
-
----
-
-## File structure
-
-```
-worker-observability/
-├── README.md
-├── Makefile
-├── docker-compose.yml          redis (always); datadog-agent (profile: datadog)
-├── requirements.txt
-├── .env.example
-├── .gitignore
-│
-├── src/
-│   ├── config.py               ALL env vars — no other file calls os.getenv()
-│   ├── telemetry.py            ONLY module that creates loggers, metrics, tracer
-│   ├── queue.py                Redis Streams wrapper (publish/read/ack/dead-letter)
-│   ├── jobs.py                 Job dataclass, simulate_work, failure simulation
-│   ├── producer.py             entry point: publishes every 200 ms
-│   └── worker.py               entry point: reads, retries, dead-letters
-│
-├── tests/
-│   ├── test_jobs.py            15 unit tests — no Redis, no Datadog
-│   └── test_queue.py           11 integration tests — requires Redis
-│
-├── terraform/
-│   ├── main.tf                 provider + 3 monitors + 1 dashboard
-│   ├── variables.tf
-│   ├── outputs.tf
-│   └── terraform.tfvars.example
-│
-├── scripts/
-│   └── failure_test.sh
-│
-└── docs/
-    ├── write-up.md             fill in yourself after all lessons
-    └── lessons/
-        ├── 01-what-and-why.md
-        ├── 02-queue-and-producer.md
-        ├── 03-worker-and-retries.md
-        ├── 04-logs.md
-        ├── 05-metrics.md
-        ├── 06-traces.md
-        ├── 07-monitors-and-dashboard.md
-        ├── 08-terraform.md
-        ├── 09-failure-test.md
-        └── 10-teardown-and-tradeoffs.md
-```
-
----
-
-## Teardown
-
-```bash
-# 1. Stop producer and worker (Ctrl-C, or kill by PID).
-
-# 2. Destroy Datadog resources (monitors + dashboard):
-set -a && source .env && set +a
-make tf-destroy
-
-# 3. Stop containers:
-make down
-```
+| Componente | Imagen / Librería | Versión |
+|---|---|---|
+| Redis | `docker.io/redis` | 7.2.4 |
+| Datadog Agent | `docker.io/datadog/agent` | 7.57.1 |
+| Python | — | 3.11+ (probado en 3.14) |
+| redis-py | `redis` | 5.0.4 |
+| Datadog DogStatsD | `datadog` | 0.49.1 |
+| Datadog APM | `ddtrace` | 4.17.2 |
+| pytest | `pytest` | 8.3.5 |
+| Terraform | hashicorp/terraform | ≥ 1.7 |
+| Datadog TF provider | DataDog/datadog | ~> 3.37 |

@@ -59,11 +59,13 @@ def _publish(r, job_type="stock_entry"):
 
 class TestPublishAndRead:
     def test_publish_returns_stream_id(self, redis_client):
+        """publish() returns a Redis Stream ID in the form '<ms>-<seq>' (e.g. '1700000000000-0')."""
         _ensure(redis_client)
         msg_id, _ = _publish(redis_client)
         assert "-" in msg_id, f"Expected a stream ID like '123456-0', got: {msg_id}"
 
     def test_read_new_returns_one_message(self, redis_client):
+        """read_new() delivers the published message to the consumer with the correct job_id."""
         _ensure(redis_client)
         msg_id, job = _publish(redis_client)
         msgs = read_new(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP, block_ms=200)
@@ -73,6 +75,7 @@ class TestPublishAndRead:
         assert fields["job_id"] == job.job_id
 
     def test_read_new_blocks_and_returns_empty_on_timeout(self, redis_client):
+        """read_new() with block_ms waits for a message and returns [] when none arrive — no busy-loop."""
         _ensure(redis_client)
         msgs = read_new(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP, block_ms=200)
         assert msgs == []
@@ -80,14 +83,14 @@ class TestPublishAndRead:
 
 class TestPendingEntries:
     def test_unacked_message_appears_in_pending(self, redis_client):
+        """A read-but-not-acked message sits in the PEL (Pending Entry List) — it won't be lost."""
         _ensure(redis_client)
         _publish(redis_client)
-        # Read but do NOT ack
         read_new(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP, block_ms=200)
-        # Should now be in PEL
         assert pending_count(redis_client, stream=STREAM, group=GROUP) == 1
 
     def test_acked_message_removed_from_pending(self, redis_client):
+        """ack() clears the message from the PEL — confirms the job was processed successfully."""
         _ensure(redis_client)
         _publish(redis_client)
         msgs = read_new(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP, block_ms=200)
@@ -96,39 +99,38 @@ class TestPendingEntries:
         assert pending_count(redis_client, stream=STREAM, group=GROUP) == 0
 
     def test_read_pending_returns_unacked_message(self, redis_client):
+        """read_pending() re-delivers the same message ID so a restarted worker can retry it."""
         _ensure(redis_client)
         msg_id, _ = _publish(redis_client)
         read_new(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP, block_ms=200)
-        # Re-read via pending
         pending = read_pending(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP)
         assert len(pending) == 1
         assert pending[0][0] == msg_id
 
     def test_delivery_count_increments(self, redis_client):
+        """Redis tracks how many times a message has been delivered — used to detect stuck jobs."""
         _ensure(redis_client)
         _publish(redis_client)
-        # First delivery
         msgs = read_new(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP, block_ms=200)
         msg_id, _ = msgs[0]
         assert delivery_count(redis_client, msg_id, stream=STREAM, group=GROUP) == 1
-        # Re-read (pending delivery)
         read_pending(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP)
         assert delivery_count(redis_client, msg_id, stream=STREAM, group=GROUP) == 2
 
 
 class TestDeadLetter:
     def test_dead_letter_moves_to_dlq_and_removes_from_pel(self, redis_client):
+        """dead_letter() acks the message (removes from PEL) and appends it to the DLQ stream."""
         _ensure(redis_client)
         msg_id, job = _publish(redis_client)
         read_new(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP, block_ms=200)
         dead_letter(redis_client, msg_id, {"job_id": job.job_id, "job_type": job.job_type},
                     stream=STREAM, group=GROUP, dlq=DLQ)
-        # PEL should be clear
         assert pending_count(redis_client, stream=STREAM, group=GROUP) == 0
-        # DLQ should have one entry
         assert dlq_length(redis_client, dlq=DLQ) == 1
 
     def test_dlq_entry_contains_original_id(self, redis_client):
+        """DLQ entries store the original stream ID so failed jobs can be traced back."""
         _ensure(redis_client)
         msg_id, job = _publish(redis_client)
         read_new(redis_client, consumer=CONSUMER, stream=STREAM, group=GROUP, block_ms=200)
@@ -140,6 +142,7 @@ class TestDeadLetter:
 
 class TestStreamLag:
     def test_lag_increases_when_messages_not_read(self, redis_client):
+        """stream_lag() counts unread messages — this is the metric that triggers scaling alerts."""
         _ensure(redis_client)
         _publish(redis_client)
         _publish(redis_client)
@@ -147,6 +150,7 @@ class TestStreamLag:
         assert lag == 2
 
     def test_lag_decreases_after_read(self, redis_client):
+        """Lag drops to 0 once all messages are delivered — confirms the consumer is keeping up."""
         _ensure(redis_client)
         _publish(redis_client)
         _publish(redis_client)

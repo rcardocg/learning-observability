@@ -6,6 +6,13 @@ A **distributed trace** is a record of a single request's journey across multipl
 
 **Context propagation** is the act of passing the trace ID and parent span ID from one process to another. Without it, the producer's span and the worker's span would be two unrelated traces.
 
+> **If you know `traceroute`:** A distributed trace is `traceroute` for application code.
+> - `traceroute` sends probes with TTL=1, 2, 3 … and records each hop's latency, building a path from source to destination.
+> - A distributed trace records every service a request passes through — `producer.publish` → queue → `worker.process` — building the same kind of path.
+> - Each hop = a **span**. The sequence of hops = the **trace**. The ICMP echo sequence number that ties a probe to its reply = the **trace ID**.
+>
+> The flame graph Datadog renders is the application equivalent of a `traceroute` table: each row is a hop, the width is time spent there, and nesting shows which call spawned which.
+
 ## 2. Why it matters here
 
 Logs tell you a job took 480 ms. Metrics tell you p95 is elevated. A trace shows you exactly *where* those 480 ms were spent — was it queue wait time, or slow processing? A single trace for one job spans from `producer.publish` to `worker.process`, making the end-to-end latency breakdown visible at the individual-job level.
@@ -31,6 +38,8 @@ x-datadog-sampling-priority: "1"
 ```
 We embed these dict values as fields in the Redis Stream message. The worker reads them and calls `HTTPPropagator.extract()` to reconstruct the `Context` object before starting its span.
 
+> **Network analogy — MPLS label stacking:** Context propagation works like MPLS labels. When a packet enters an MPLS network, the ingress router pushes a label (the trace ID) onto the packet. Each subsequent router reads the label, pushes its own (a child span ID), and forwards the packet with both labels still attached. The labels travel *inside the packet header*, not in a side channel — just as our trace IDs travel inside the Redis Stream message fields, not in a separate tracking table. `HTTPPropagator.inject()` = label push; `HTTPPropagator.extract()` = label pop and read.
+
 ### Two alternatives we rejected
 
 **Option A — Generate a UUID trace ID in the job and use it manually.**
@@ -42,6 +51,8 @@ Correct and vendor-neutral, but requires the `opentelemetry-sdk` package and con
 ### The null tracer
 
 `USE_DATADOG=false` uses `_NullTracer`, which returns a `_NullSpan` with no-op methods. This means you can call `span.set_tag(...)` without an `if` guard everywhere. When you switch to `USE_DATADOG=true`, the same code sends real spans with no changes.
+
+> **OS analogy:** This is like a no-op firewall rule — `ACCEPT` with no logging and no counters. The packet still travels through the rule chain; nothing breaks; nothing is recorded. Switching to `USE_DATADOG=true` is like enabling the `LOG` target on that rule: same path, now with output.
 
 ### Why `tracer.start()` is a context manager
 
@@ -112,3 +123,7 @@ This happens if `tracer.start()` is used outside a `with` block so `span` is `No
 ## 7. Say it out loud
 
 Trace context propagation embeds two numbers — a trace ID and a parent span ID — into every message that crosses a process boundary; the receiving process reconstructs them and starts a child span, which stitches the flame graph together. The null tracer is not a stub to remove later; it is the design that lets the same application code run with or without a Datadog account.
+
+---
+
+[← Lesson 05: Metrics](05-metrics.md) · [→ Lesson 07: Monitors and Dashboard](07-monitors-and-dashboard.md)

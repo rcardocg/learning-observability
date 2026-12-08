@@ -140,3 +140,7 @@ Revoke and rotate the API keys in that file immediately. Then remove the file fr
 ## 7. Say it out loud
 
 Terraform tracks infrastructure as a desired state in code and an actual state in a state file; `plan` shows the difference between them before anything changes, which makes infrastructure updates reviewable and reversible. The state file must never be committed to git because it records sensitive resource IDs and can contain API keys from provider configuration.
+
+---
+
+[← Lesson 07: Monitors and Dashboard](07-monitors-and-dashboard.md) · [→ Lesson 09: Failure Test](09-failure-test.md)

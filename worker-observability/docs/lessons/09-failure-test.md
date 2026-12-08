@@ -124,3 +124,7 @@ Normal — the worker processes ~18 jobs/s while only 5 jobs/s arrive. A 2-minut
 ## 7. Say it out loud
 
 A failure test is not about breaking things; it is about confirming that your monitoring would catch a real failure before you find out about it from a user. The expected output of a failure test is a monitor that fires, a log of exactly when it fired relative to the actual failure, and a monitor that recovers cleanly once the problem is fixed.
+
+---
+
+[← Lesson 08: Terraform](08-terraform.md) · [→ Lesson 10: Teardown and Trade-offs](10-teardown-and-tradeoffs.md)

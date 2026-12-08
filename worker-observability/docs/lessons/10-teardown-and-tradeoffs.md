@@ -114,3 +114,7 @@ Expected final state:
 ## 7. Say it out loud
 
 Teardown is a first-class operation in a learning project because it confirms you understand what you created and closes the billing loop; a monitor left running is a monitor that sends alerts and costs money for work you thought was done. Recording trade-offs is not academic — it is the documentation that tells the next engineer (or your future self) why the system looks the way it does, so they change the right thing when requirements change.
+
+---
+
+[← Lesson 09: Failure Test](09-failure-test.md) · [← Back to index](../../README.md)

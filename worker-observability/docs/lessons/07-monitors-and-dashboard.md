@@ -112,3 +112,7 @@ Warning should fire before critical. It gives the on-call engineer a chance to i
 ## 8. Say it out loud
 
 A monitor's evaluation window is a deliberate delay between when a condition becomes true and when the alert fires; it distinguishes a momentary spike from a sustained problem worth waking someone up for. The DLQ monitor has a 1-minute window because any dead-lettered job is an immediate data-loss event, while the queue-depth monitor uses 5 minutes because a brief restart is not.
+
+---
+
+[← Lesson 06: Distributed Traces](06-traces.md) · [→ Lesson 08: Terraform](08-terraform.md)

@@ -9,6 +9,13 @@ Three metric types used here:
 - **Gauge** (`queue.lag`, `queue.pending`, `dlq.depth`): what the current value is; the last value wins.
 - **Distribution** (`jobs.duration_ms`, `jobs.e2e_latency_ms`): a full histogram of values; allows p50/p95/p99 queries.
 
+> **If you know Linux `/proc`:** Every metric type maps directly to something the kernel already exposes:
+> - **Count** → `cat /proc/net/dev` RX/TX packet counters: monotonically increasing integers the OS increments on each event. You compute the rate by diffing two readings.
+> - **Gauge** → `cat /proc/meminfo` `MemAvailable`: the current value at the moment you read it; the previous reading is gone.
+> - **Distribution** → `ss -i` RTT variance or `tc -s qdisc` histogram: a spread of values where you need a percentile query to understand the range.
+>
+> The difference is that `/proc` is per-host and ephemeral. This project sends the same numbers to a time-series database so you can query across hosts and over time.
+
 ## 2. Why it matters here
 
 Logs tell you *what* happened to a specific job. Metrics tell you *how the system is behaving in aggregate*. "Job `a3f9` took 51 ms" is a log. "P95 processing time rose from 55 ms to 480 ms over the last 5 minutes" is a metric. Monitors (lesson 07) fire on metrics, not on individual log lines.
@@ -31,6 +38,8 @@ Tags must be **low-cardinality**: a small, bounded set of values. `job_type` has
 
 Rule of thumb: a tag value should appear in a monitoring query as a human-readable label, like `job_type:stock_entry`. If you would not write it in a query, do not tag with it.
 
+> **Network analogy — the SNMP MIB problem:** An SNMP MIB gives every counter a fixed OID — `1.3.6.1.2.1.2.2.1.10.1` for `ifInOctets` on interface index 1. The interface index is part of the OID structure, not a free-form string. If a router has 10,000 interfaces, you still have exactly 10,000 OIDs — bounded. A cardinality bomb is what happens when you use an unbounded string tag instead of a bounded index: one entry per interface versus one entry per packet.
+
 ### Why both console and Datadog metrics?
 
 `_DogStatsDMetrics` delegates to `_ConsoleMetrics` before sending to DogStatsD. This means:
@@ -41,6 +50,8 @@ Rule of thumb: a tag value should appear in a monitoring query as a human-readab
 ### DogStatsD is UDP — why that matters
 
 DogStatsD sends metrics over UDP. UDP is "fire and forget": there is no acknowledgement, no retry, no connection. If the agent is not listening, the packet is dropped silently. This is intentional: a metric counter drop is infinitely preferable to blocking or crashing the application.
+
+> **OS/Network analogy:** SNMP traps and syslog-over-UDP use the same transport for the same reason. A management station that is temporarily down must not cause a router or server to block its critical path. The design principle is: **observability instrumentation must have zero impact on the system it observes.** A dropped metric is a minor data gap; a blocked or crashed application is an outage.
 
 ### `distribution` vs `histogram`
 
@@ -114,3 +125,7 @@ The producer and worker run at different speeds. If the worker is fast enough, l
 ## 7. Say it out loud
 
 A metric tag must be low-cardinality because every unique tag combination creates a separate time series in the monitoring database; tagging with a per-request ID creates as many time series as requests and will eventually crash the backend. DogStatsD's UDP transport is intentionally fire-and-forget: a lost metric counter is a minor data gap, while a blocked or crashing application is a service outage.
+
+---
+
+[← Lesson 04: Structured Logs](04-logs.md) · [→ Lesson 06: Distributed Traces](06-traces.md)

@@ -6,6 +6,8 @@
 
 A log line like `{"ts":"2024-06-10T12:00:00Z","level":"INFO","event":"job_processed","job_id":"a3f9...","duration_ms":51.2}` can be queried with `jq`, filtered by Datadog Log Search, and aggregated into a metric — none of which is possible with `"[INFO] processed job a3f9 in 51.2ms"`.
 
+> **If you know Unix syslog:** This is exactly the same problem, solved the same way. Early syslog writes free text to `/var/log/syslog` — `Jun 10 12:00:01 host kernel: eth0: Link is Up` — readable to humans but impossible to query programmatically. `journald` solved this in 2011: `journalctl -o json` outputs structured key-value records where every field (`_HOSTNAME`, `PRIORITY`, `SYSLOG_IDENTIFIER`, `MESSAGE`) has a name and a type. What we build here is `journald`'s design applied to application-level logging.
+
 ## 2. Why it matters here
 
 Every log line in this project answers at least one operational question:
@@ -33,17 +35,23 @@ Python's `logging.Formatter.format()` receives a `LogRecord` object. We override
 
 We solve this with a fixed `_LOG_RESERVED` frozenset containing all standard `LogRecord` attributes. Any key NOT in that set gets merged into the JSON output. This means any `extra={"job_id": "..."}` automatically appears in the log line.
 
+> **Network analogy:** Think of the `LogRecord` as a raw Ethernet frame and the JSON output as a parsed NetFlow record. The formatter is the flow exporter: it strips the low-level framing fields (src/dst MAC, checksums) and emits only the application-meaningful fields (src IP, dst IP, bytes, protocol) in a structured format a collector can query.
+
 ### Why `log.info("event_name", extra={...})` instead of `log.info(json.dumps({...}))`?
 
 `json.dumps({...})` puts a JSON string inside the log message field. The formatter then has to parse it again or the log collector sees a doubly-encoded JSON string. Using Python's `extra` dict gives the formatter direct access to the structured fields with no encoding overhead.
+
+### The `service` and `env` fields
+
+Every log line carries `service` (from `DD_SERVICE`) and `env` (from `DD_ENV`). Datadog uses these for log correlation with metrics and traces. Setting them here — not in a sidecar or agent config — means they are present even when logs are just printed to a terminal.
+
+> **OS analogy:** These are syslog's `FACILITY` code — routing metadata baked into every message so any downstream handler (file, remote syslog, SIEM) can filter without needing special configuration. If you have ever set `facility=local0` in `rsyslog.conf` to separate app logs from kernel logs, you have done the same thing.
 
 ### Why no `log.debug` calls?
 
 We only log events that matter operationally. Debug-level noise (loop iterations, Redis round-trips) makes log search slower and costs money if you ingest it. The rule: every log line must be actionable or it should not exist.
 
-### The `service` and `env` fields
-
-Every log line carries `service` (from `DD_SERVICE`) and `env` (from `DD_ENV`). Datadog uses these for log correlation with metrics and traces. Setting them here — not in a sidecar or agent config — means they are present even when logs are just printed to a terminal.
+> **Network analogy:** `debug ip bgp` on a production router produces thousands of lines per second and can itself cause CPU issues — the logging overhead degrades the very system you are trying to observe. The rule is the same: log what matters, not what moves.
 
 ## 5. Check it
 
@@ -124,3 +132,7 @@ Job IDs in this project are random UUIDs — no personal data. The concern about
 ## 7. Say it out loud
 
 Structured logs are queryable data, not text strings; every field is a column you can filter or aggregate later. The formatter in `telemetry.py` is the one place where Python's `LogRecord` becomes JSON, which means changing the log format — adding a service field, switching to OpenTelemetry — is a one-file change, not a grep-and-replace across the whole codebase.
+
+---
+
+[← Lesson 03: Worker and Retries](03-worker-and-retries.md) · [→ Lesson 05: Metrics](05-metrics.md)

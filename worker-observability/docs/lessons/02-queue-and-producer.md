@@ -134,3 +134,7 @@ For this learning project, no. For production, you would add `MAXLEN ~1000` to `
 ## 7. Say it out loud
 
 A Redis Stream consumer group gives every message two lives: first as an unread entry in the stream, and second as an entry in the Pending Entries List once a consumer reads it but before it calls `XACK`. The PEL is the difference between "the job might have been processed" and "I know it was processed successfully."
+
+---
+
+[← Lesson 01: What and Why](01-what-and-why.md) · [→ Lesson 03: Worker and Retries](03-worker-and-retries.md)

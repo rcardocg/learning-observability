@@ -36,7 +36,7 @@ worker:
 # ── Tests ──────────────────────────────────────────────────────────────────────
 
 test:
-	python -m pytest tests/ -v
+	python -m pytest tests/ -v --tb=short
 
 # ── Queue inspection ──────────────────────────────────────────────────────────
 

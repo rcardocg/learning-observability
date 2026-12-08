@@ -113,3 +113,7 @@ This is by design — at-least-once delivery. The worker must be **idempotent**:
 ## 7. Say it out loud
 
 The Pending Entries List is the safety net between reading a message and acknowledging it; it turns a silent crash into a visible backlog. Using Redis's built-in delivery count as a retry counter means no extra state to manage and no counter that can be lost to a crash.
+
+---
+
+[← Lesson 02: Queue and Producer](02-queue-and-producer.md) · [→ Lesson 04: Structured Logs](04-logs.md)

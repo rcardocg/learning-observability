@@ -129,3 +129,7 @@ Lessons 04–06 add metrics that print to the console before the agent is starte
 ## 7. Say it out loud
 
 Observability is not about dashboards; it is about being able to ask a question about a running system and get an answer from the data it already emits. A Redis Streams consumer group makes unacknowledged jobs visible in the Pending Entries List, which is what turns a silent crash into an inspectable backlog.
+
+---
+
+[← Lesson 00: The Test Suite](00-tests.md) · [→ Lesson 02: Queue and Producer](02-queue-and-producer.md)
