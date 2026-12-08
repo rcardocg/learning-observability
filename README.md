@@ -1,8 +1,48 @@
-# Weekend Observability Project
+# Learning Observability
 
-2026-12-04 · Ricardo
+2026-12-04 · Ricardo · updated 2026-12-07
 
-Build a small instrumented service, monitor it, and alert on it, then manage the monitor with Terraform.
+---
+
+## What's in this repo
+
+| Directory | Status | Description |
+|---|---|---|
+| [`worker-observability/`](worker-observability/README.md) | **Built — start here** | Background worker with Redis Streams, structured logs, DogStatsD metrics, ddtrace APM, and Terraform-managed monitors. 10 guided lessons. |
+
+The planning material below (HTTP service track, event-driven track, AWS deployment) is the original spec. `worker-observability/` is the implemented version of the event-driven track, rebuilt from scratch with a full lesson structure.
+
+---
+
+## Quick start
+
+```bash
+cd worker-observability/
+
+# Install dependencies:
+pip install redis==5.0.4 datadog==0.49.1 pytest==8.3.5
+pip install --no-build-isolation ddtrace==4.17.2
+
+# Start Redis (Docker or Podman):
+make up                         # docker compose up -d
+
+# Two terminals:
+make producer                   # publishes jobs every 200 ms
+make worker                     # consumes, retries, dead-letters
+
+# Unit tests (no Redis needed):
+python -m pytest tests/test_jobs.py -v
+```
+
+See [`worker-observability/README.md`](worker-observability/README.md) for the full run guide, lesson index, Terraform setup, and teardown steps.
+
+---
+
+## Original plan
+
+The sections below are the original weekend project spec. They describe the HTTP service track (steps 1–10) and the event-driven extension. The `worker-observability/` directory implements the event-driven track with a more structured approach.
+
+---
 
 ## Index
 
